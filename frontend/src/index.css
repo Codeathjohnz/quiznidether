@@ -790,3 +790,22 @@ td.reason { min-width: 220px; }
   text-align: left; margin: 14px 0; padding: 12px 14px; border-radius: 14px; font-size: .9rem; line-height: 1.45;
   background: #eef6ff; color: #1e3a5f; border: 2px solid #c7ddff;
 }
+
+/* ---------- exam pledges (e-signature) ---------- */
+.pledges { margin: 6px 0 14px; }
+.pledges h3 { margin-bottom: 2px; }
+.pledge { border: 2px solid var(--line); border-radius: 16px; padding: 12px; margin-top: 10px; background: #fff; }
+.pledge-signed { border-color: #a7ecc0; background: var(--success-soft); }
+.pledge-text { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 8px; font-weight: 600; }
+.pledge-text .q-badge { flex: 0 0 auto; width: 28px; height: 28px; font-size: .85rem; }
+.sig-pad { position: relative; }
+.sig-pad canvas { display: block; width: 100%; height: auto; aspect-ratio: 600 / 160; background: #fff; border: 2px dashed var(--muted);
+  border-radius: 12px; touch-action: none; cursor: crosshair; }
+.sig-done canvas { border-style: solid; border-color: var(--success-dark); }
+.sig-hint { position: absolute; left: 0; right: 0; top: 0; height: calc(100% - 40px); display: grid; place-items: center;
+  color: var(--muted); pointer-events: none; font-weight: 600; }
+.sig-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.signed-pledges { display: grid; gap: 12px; }
+.signed-pledge { display: grid; grid-template-columns: 1fr minmax(140px, 260px); gap: 12px; align-items: center; }
+.signed-pledge img { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 600px) { .signed-pledge { grid-template-columns: 1fr; } }

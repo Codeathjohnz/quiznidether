@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { api, beacon, figureUrl, trackVisit } from '../api';
 import ReviewForm from '../components/ReviewForm';
 import Figure from '../components/Figure';
+import SignaturePad from '../components/SignaturePad';
 import { Alert, BouncyLoader, Modal, useToast } from '../components/ui';
 import Logo from '../components/Logo';
 import Mascot from '../components/Mascot';
@@ -145,6 +146,10 @@ export default function TakeQuiz() {
   const [pqWait, setPqWait] = useState(false);
   // A short loss of focus (pop-up / ad / notification) that was only a warning: { secs, left }.
   const [focusWarn, setFocusWarn] = useState(null);
+  // Left full screen ("screen out") and must go back: { left, until }.
+  const [fsWarn, setFsWarn] = useState(null);
+  // E-signature on each exam pledge (PNG data URLs), required before starting.
+  const [signs, setSigns] = useState([]);
 
   // Mutable proctoring state (read by browser event listeners, so kept outside React state).
   const st = useRef({
@@ -156,7 +161,10 @@ export default function TakeQuiz() {
     offSince: null, offN: 0, offS: 0, waiting: false, wake: null,
     // short losses of focus
     blurAt: null, blurClock: '', blurTimer: null, focusLog: [],
+    // left full screen (a few chances)
+    fsOutAt: null, fsOutClock: '', fsTimer: null, fsIdx: -1, screenLog: [],
   });
+  const screenRule = useRef({ seconds: 15, times: 2 }); // from the server (FULLSCREEN_RETURN_SECONDS / _EXIT_TIMES)
   const focusRule = useRef({ seconds: 5, times: 3 }); // from the server (FOCUS_GRACE_SECONDS / _TIMES)
   const reasons = useRef({});
   const fn = useRef({});
@@ -174,7 +182,9 @@ export default function TakeQuiz() {
     clearTimeout(s.vTimer);
     clearTimeout(s.flushTimer);
     clearTimeout(s.blurTimer);
+    clearTimeout(s.fsTimer);
     setSubmitOpen(false);
+    setFsWarn(null);
   }
 
   /* ---------- internet loss: keep going, send later ---------- */
@@ -182,7 +192,8 @@ export default function TakeQuiz() {
   function offStats() {
     const s = st.current;
     const now = s.offSince ? (Date.now() - s.offSince) / 1000 : 0;
-    return { off_n: s.offN, off_s: Math.round(s.offS + now), focus_log: s.focusLog.join('; ').slice(0, 500) };
+    return { off_n: s.offN, off_s: Math.round(s.offS + now), focus_log: s.focusLog.join('; ').slice(0, 500),
+      screen_log: s.screenLog.join('; ').slice(0, 500) };
   }
   function markOffline() {
     const s = st.current;
@@ -345,7 +356,8 @@ export default function TakeQuiz() {
     const main = PRIORITY.find((p) => codes.includes(p)) || codes[0] || 'page_unload';
     const detail = `Detected: ${s.events.map((e) => `${e.code.replace('_', ' ')} at ${e.at}`).join(', ')}`
       + ` | Time left: ${fmtClock(secondsLeft())} | Answered: ${answeredCount()}/${s.total}`
-      + (s.focusLog.length ? ` | Focus lost: ${s.focusLog.join('; ')}` : '');
+      + (s.focusLog.length ? ` | Focus lost: ${s.focusLog.join('; ')}` : '')
+      + (s.screenLog.length ? ` | Left full screen: ${s.screenLog.join('; ')}` : '');
     stopAll();
     beacon('take.terminate', { token: s.token, reason: main, detail, ...offStats() });
     exitFs();
@@ -401,6 +413,55 @@ export default function TakeQuiz() {
     setFocusWarn({ secs, left: focusRule.current.times - s.focusLog.length });
     sfx.buzz();
     heartbeat(); // the teacher sees it right away
+  }
+
+  /**
+   * Left full screen (Esc / F11 …). The student gets a few chances (FULLSCREEN_EXIT_TIMES) and must go back
+   * within FULLSCREEN_RETURN_SECONDS; one more time, or not going back in time, terminates the quiz.
+   */
+  function leftFullscreen() {
+    const s = st.current;
+    if (!s.monitoring || s.ended || !s.fsRequired || s.fsOutAt) return;
+    const rule = screenRule.current;
+    const clock = new Date().toLocaleTimeString();
+    if (s.screenLog.length >= rule.times) {
+      s.screenLog.push(`${clock} (no chances left)`);
+      violation('fullscreen_exit');
+      return;
+    }
+    s.fsOutAt = Date.now();
+    s.fsOutClock = clock;
+    s.screenLog.push(`${clock} (left full screen)`);
+    s.fsIdx = s.screenLog.length - 1;
+    setFsWarn({ left: rule.times - s.screenLog.length, until: Date.now() + rule.seconds * 1000 });
+    sfx.buzz();
+    s.fsTimer = setTimeout(() => {
+      if (!s.fsOutAt || s.ended) return;
+      s.screenLog[s.fsIdx] = `${s.fsOutClock} (did not go back within ${rule.seconds}s)`;
+      s.fsOutAt = null;
+      setFsWarn(null);
+      violation('fullscreen_exit');
+    }, rule.seconds * 1000);
+    heartbeat(); // the teacher sees it right away
+  }
+
+  /** "Back to full screen" button (must be a click: browsers only allow full screen from one). */
+  async function backToFullscreen() {
+    try { await requestFs(); } catch { /* checked below */ }
+    const s = st.current;
+    if (!fsElement()) {
+      toast('Full screen did not open. Click the button again.');
+      return;
+    }
+    clearTimeout(s.fsTimer);
+    if (s.fsOutAt) {
+      const secs = Math.max(0.1, (Date.now() - s.fsOutAt) / 1000).toFixed(1);
+      s.screenLog[s.fsIdx] = `${s.fsOutClock} (back after ${secs}s)`;
+      s.fsOutAt = null;
+    }
+    setFsWarn(null);
+    sfx.click();
+    heartbeat();
   }
 
   function violation(code) {
@@ -507,7 +568,7 @@ export default function TakeQuiz() {
     showDone(res);
   }
 
-  fn.current = { violation, terminate, submit, tick, heartbeat, nextQuestion, flush, markOffline, lostFocus, gotFocus };
+  fn.current = { violation, terminate, submit, tick, heartbeat, nextQuestion, flush, markOffline, lostFocus, gotFocus, leftFullscreen };
 
   /* ---------- load quiz info + check this device's previous attempt ---------- */
   useEffect(() => {
@@ -516,9 +577,10 @@ export default function TakeQuiz() {
       .then(async (r) => {
         if (cancelled) return;
         trackVisit('student', `/take/${code}`);
-        setInfo(r.quiz);
+        setInfo({ ...r.quiz, pledges: r.pledges || [] });
         reasons.current = r.reasons;
         if (r.focus) focusRule.current = r.focus;
+        if (r.screen) screenRule.current = r.screen;
         let prior = null;
         try { prior = localStorage.getItem(storeKey); } catch { /* ignore */ }
         if (!prior) return setView('landing');
@@ -548,7 +610,7 @@ export default function TakeQuiz() {
   /* ---------- proctoring listeners (registered once) ---------- */
   useEffect(() => {
     const v = (c) => () => fn.current.violation(c);
-    const onFs = () => { if (st.current.fsRequired && !fsElement()) fn.current.violation('fullscreen_exit'); };
+    const onFs = () => { if (st.current.fsRequired && !fsElement()) fn.current.leftFullscreen(); };
     const onVis = () => { if (document.hidden) fn.current.violation('tab_hidden'); };
     const onBlur = () => fn.current.lostFocus();
     const onFocus = () => fn.current.gotFocus();
@@ -616,6 +678,7 @@ export default function TakeQuiz() {
     if (name.length < 3 || !name.includes(' ')) err = 'Please enter your FULL name (first and last name).';
     else if (!form.section.trim()) err = 'Please enter your section.';
     else if (!form.agree) err = 'Please confirm that you have read the instructions and rules.';
+    else if ((info.pledges || []).some((_, i) => !signs[i])) err = `Please sign all ${info.pledges.length} pledges (draw your signature in each box).`;
     else if (hasSecondScreen()) err = SECOND_SCREEN_MSG;
     setFormError(err);
     if (err) return;
@@ -648,7 +711,7 @@ export default function TakeQuiz() {
     let res;
     try {
       res = await api('take.start', {
-        code, full_name: form.full_name.trim(), section: form.section.trim(), fs: fsSupported ? '1' : '0',
+        code, full_name: form.full_name.trim(), section: form.section.trim(), fs: fsSupported ? '1' : '0', signatures: signs,
       });
     } catch (err) {
       exitFs();
@@ -681,7 +744,7 @@ export default function TakeQuiz() {
     setTimeout(() => {
       if (s.ended) return;
       s.monitoring = true;
-      if (s.fsRequired && !fsElement()) fn.current.violation('fullscreen_exit');
+      if (s.fsRequired && !fsElement()) fn.current.leftFullscreen();
       else if (document.hidden) fn.current.violation('tab_hidden');
     }, 1200);
   };
@@ -872,6 +935,21 @@ export default function TakeQuiz() {
             <button type="button" className="btn btn-primary" onClick={() => setFocusWarn(null)}>OK, continue</button>
           </div>
         </Modal>
+        <Modal open={!!fsWarn}>
+          <div className="center">
+            <Mascot mood="wow" size={90} />
+            <h2>🖥️ You left full screen!</h2>
+            <p>Tap the button below to go back <b>right now</b> — you have
+              <b> {Math.max(0, Math.ceil(((fsWarn?.until || 0) - Date.now()) / 1000))} seconds</b>, or your quiz ends.
+              This was recorded for your teacher.</p>
+            <p className={fsWarn?.left > 0 ? 'muted' : 'danger-text'}>
+              {fsWarn?.left > 0
+                ? `You have ${fsWarn.left} more chance${fsWarn.left === 1 ? '' : 's'} left.`
+                : 'That was your last chance: leaving full screen again will terminate your quiz.'}
+            </p>
+            <button type="button" className="btn btn-primary btn-lg" onClick={backToFullscreen}>Back to full screen ⛶</button>
+          </div>
+        </Modal>
         {busy && <div className="overlay"><Mascot mood="think" size={110} /><BouncyLoader /><p>{busy}</p></div>}
       </div>
     );
@@ -958,6 +1036,21 @@ export default function TakeQuiz() {
             <button type="button" className="btn btn-primary" onClick={() => setFocusWarn(null)}>OK, continue</button>
           </div>
         </Modal>
+        <Modal open={!!fsWarn}>
+          <div className="center">
+            <Mascot mood="wow" size={90} />
+            <h2>🖥️ You left full screen!</h2>
+            <p>Tap the button below to go back <b>right now</b> — you have
+              <b> {Math.max(0, Math.ceil(((fsWarn?.until || 0) - Date.now()) / 1000))} seconds</b>, or your quiz ends.
+              This was recorded for your teacher.</p>
+            <p className={fsWarn?.left > 0 ? 'muted' : 'danger-text'}>
+              {fsWarn?.left > 0
+                ? `You have ${fsWarn.left} more chance${fsWarn.left === 1 ? '' : 's'} left.`
+                : 'That was your last chance: leaving full screen again will terminate your quiz.'}
+            </p>
+            <button type="button" className="btn btn-primary btn-lg" onClick={backToFullscreen}>Back to full screen ⛶</button>
+          </div>
+        </Modal>
         <Modal open={submitOpen}>
           <Mascot mood={unanswered ? 'think' : 'cheer'} size={110} />
           <h2 style={{ color: 'var(--primary-dark)' }}>Ready to submit?</h2>
@@ -980,6 +1073,7 @@ export default function TakeQuiz() {
   }
 
   /* landing */
+  const pledges = info.pledges || [];
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   return (
     <div className="student-root">
@@ -1018,8 +1112,13 @@ export default function TakeQuiz() {
           <div className="rules">
             <h3>⚠️ Exam rules — read carefully!</h3>
             <ul>
-              <li>🖥️ The quiz opens in <b>full screen</b>. Stay in full screen until you submit.</li>
-              <li>🚫 <b>Do not</b> press <kbd>Esc</kbd> / <kbd>F11</kbd>, switch tabs, open a new tab, use <kbd>Alt</kbd>+<kbd>Tab</kbd>, minimize,
+              <li>🖥️ The quiz opens in <b>full screen</b>. Stay in full screen until you submit — <b>do not</b> press <kbd>Esc</kbd> / <kbd>F11</kbd>.
+                {screenRule.current.times > 0
+                  ? <> You have only <b>{screenRule.current.times} chance{screenRule.current.times === 1 ? '' : 's'}</b>: if you
+                    leave full screen, click <b>Back to full screen</b> within {screenRule.current.seconds} seconds.
+                    Leaving full screen <b>one more time</b> ends your quiz.</>
+                  : <> Leaving full screen <b>ends your quiz</b>.</>}</li>
+              <li>🚫 <b>Do not</b> switch tabs, open a new tab, use <kbd>Alt</kbd>+<kbd>Tab</kbd>, minimize,
                 click outside the browser, reload, or close the window (<b>X</b>).</li>
               <li>🔕 <b>Before you start:</b> turn on <b>Do Not Disturb</b> (Windows: click the 🔔 / clock at the bottom right),
                 close other apps and ad pop-ups. If a pop-up still takes the focus, click back on the quiz <b>right away</b>
@@ -1048,6 +1147,17 @@ export default function TakeQuiz() {
                 <input value={form.section} onChange={set('section')} maxLength={100} placeholder="e.g. 11-Rizal" />
               </label>
             </div>
+            <div className="pledges">
+              <h3>✍️ Exam pledges — sign each one</h3>
+              <p className="muted small">Read each promise and draw your signature in its box. Your teacher keeps a copy.</p>
+              {pledges.map((text, i) => (
+                <div key={i} className={`pledge ${signs[i] ? 'pledge-signed' : ''}`}>
+                  <p className="pledge-text"><span className="q-badge">{i + 1}</span> {text}</p>
+                  <SignaturePad value={signs[i] || null} label={`Signature for pledge ${i + 1}`}
+                    onChange={(v) => setSigns((old) => { const n = [...old]; n[i] = v; return n; })} />
+                </div>
+              ))}
+            </div>
             <label className="check">
               <input type="checkbox" checked={form.agree} onChange={set('agree')} /> I have read the instructions and the exam rules.
             </label>
@@ -1061,7 +1171,10 @@ export default function TakeQuiz() {
         <Mascot mood="wow" size={110} />
         <h2>No turning back!</h2>
         <p>Once you start, the timer begins and the quiz goes full screen.</p>
-        <p><b>Leaving full screen, switching tabs or windows, reloading, or closing the browser will terminate your quiz</b> and your teacher will be notified of the reason.</p>
+        <p><b>Switching tabs or windows, reloading, or closing the browser will terminate your quiz</b>, and your teacher will be notified of the reason.</p>
+        <p>{screenRule.current.times > 0
+          ? <>You may leave full screen only <b>{screenRule.current.times} time{screenRule.current.times === 1 ? '' : 's'}</b> (go back right away) — one more time ends your quiz.</>
+          : <><b>Leaving full screen ends your quiz.</b></>}</p>
         <p className="muted small">Taking the quiz as: <b>{form.full_name.trim()}</b> — {form.section.trim()}</p>
         <Alert>{startError}</Alert>
         <div className="row-actions center">

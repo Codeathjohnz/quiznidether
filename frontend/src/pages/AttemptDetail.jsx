@@ -21,7 +21,7 @@ export default function AttemptDetail() {
   }, [id, refreshNav]);
 
   if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
-  const { attempt: a, answers } = data;
+  const { attempt: a, answers, pledges = [] } = data;
 
   return (
     <>
@@ -62,8 +62,28 @@ export default function AttemptDetail() {
               ? <>⚠️ {a.focus_log} <span className="muted small">(short losses of focus — pop-up, ad or notification? — that were only warnings)</span></>
               : <span className="muted">None</span>}
           </dd></div>
+          <div><dt>Left full screen</dt><dd>
+            {a.screen_log
+              ? <>🖥️ {a.screen_log}</>
+              : <span className="muted">Never</span>}
+          </dd></div>
           <div><dt>Device</dt><dd className="small muted">{a.ip} · {a.user_agent}{a.client_note && <><br />{a.client_note}</>}</dd></div>
         </dl>
+      </section>
+
+      <h2 className="section-title">Signed pledges</h2>
+      <section className="card">
+        {pledges.length ? (
+          <div className="signed-pledges">
+            {pledges.map((p, i) => (
+              <div key={i} className="signed-pledge">
+                <p><b>{i + 1}.</b> {p.text}</p>
+                <img src={p.signature} alt={`Signature of ${a.full_name} for pledge ${i + 1}`} />
+              </div>
+            ))}
+            <p className="muted small">Signed by {a.full_name} ({a.section}) on {fmtDt(pledges[0].signed_at)}.</p>
+          </div>
+        ) : <p className="muted">No signed pledges (this attempt was started before e-signatures were required).</p>}
       </section>
 
       <h2 className="section-title">Answers</h2>

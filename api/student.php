@@ -88,6 +88,11 @@ function record_offline(PDO $db, array $a): void
     if ($focus !== '') {
         $db->prepare('UPDATE attempts SET focus_log = ? WHERE id = ?')->execute([$focus, $a['id']]);
     }
+    // Times the student left full screen and went back (e.g. "10:03:01 AM (back after 2.4s)").
+    $screen = str_in('screen_log', 500);
+    if ($screen !== '') {
+        $db->prepare('UPDATE attempts SET screen_log = ? WHERE id = ?')->execute([$screen, $a['id']]);
+    }
     if (!$n && !$s) return;
     $db->prepare('UPDATE attempts SET offline_count = GREATEST(offline_count, ?), offline_seconds = GREATEST(offline_seconds, ?) WHERE id = ?')
        ->execute([$n, $s, $a['id']]);
@@ -226,7 +231,32 @@ function h_take_info(PDO $db): void
         ],
         'reasons' => TERMINATION_REASONS,
         'focus' => ['seconds' => max(0, (int)FOCUS_GRACE_SECONDS), 'times' => max(0, (int)FOCUS_GRACE_TIMES)],
+        'screen' => ['seconds' => max(5, (int)FULLSCREEN_RETURN_SECONDS), 'times' => max(0, (int)FULLSCREEN_EXIT_TIMES)],
+        'pledges' => exam_pledges(),
     ]);
+}
+
+/**
+ * The student's e-signature on each pledge (PNG drawings from the browser). Returns the JSON stored with the
+ * attempt: [{text, signature, signed_at}, ...]. Every pledge must be signed.
+ */
+function pledge_signatures(): string
+{
+    $sigs = input()['signatures'] ?? null;
+    if (!is_array($sigs)) fail('Please sign the exam pledges first. (If you do not see them, reload this page with Ctrl+F5.)');
+    $out = [];
+    foreach (exam_pledges() as $i => $text) {
+        $sig = $sigs[$i] ?? '';
+        if (!is_string($sig) || !preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $sig, $m)) {
+            fail('Please sign pledge #' . ($i + 1) . ' before starting.');
+        }
+        $png = base64_decode($m[1], true);
+        if ($png === false || strlen($png) > 150000 || substr($png, 0, 8) !== "\x89PNG\r\n\x1a\n") {
+            fail('Signature #' . ($i + 1) . ' could not be read. Clear it and sign again.');
+        }
+        $out[] = ['text' => $text, 'signature' => $sig, 'signed_at' => now()];
+    }
+    return json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
 
 function h_take_start(PDO $db): void
@@ -251,6 +281,7 @@ function h_take_start(PDO $db): void
     $st = $db->prepare('SELECT 1 FROM attempts WHERE quiz_id = ? AND full_name = ? AND section = ? LIMIT 1');
     $st->execute([$quiz['id'], $name, $section]);
     if ($st->fetch()) fail("You have already taken this quiz ($name, $section). Ask your teacher if you need a retake.");
+    $signatures = pledge_signatures();
 
     if ($quiz['shuffle_questions']) shuffle($questions);
     $perQuestion = $quiz['timer_mode'] === 'per_question';
@@ -264,10 +295,10 @@ function h_take_start(PDO $db): void
     $token = bin2hex(random_bytes(24));
     $note = str_in('fs') === '0' ? 'Full-screen not supported on this device/browser (tab-switch monitoring only).' : null;
     $db->prepare('INSERT INTO attempts (quiz_id, token, full_name, section, client_note, question_order, current_index, question_started_at,
-                  started_at, deadline, last_seen, total_points, ip, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                  started_at, deadline, last_seen, total_points, ip, user_agent, signatures) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
        ->execute([$quiz['id'], $token, $name, $section, $note, json_encode($order), 0, $perQuestion ? date('Y-m-d H:i:s', $start) : null,
                   date('Y-m-d H:i:s', $start), date('Y-m-d H:i:s', $start + $duration), date('Y-m-d H:i:s', $start),
-                  $totalPoints, $_SERVER['REMOTE_ADDR'] ?? null, mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255)]);
+                  $totalPoints, $_SERVER['REMOTE_ADDR'] ?? null, mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255), $signatures]);
 
     $base = ['token' => $token, 'full_name' => $name, 'section' => $section];
     if ($perQuestion) {

@@ -531,7 +531,14 @@ function h_attempts_get(PDO $db): void
     }
     $row = attempt_row($a);
     $row['answered'] = count(array_filter($items, fn($i) => $i['state'] !== 'blank'));
-    out(['attempt' => $row, 'answers' => $items]);
+    // The pledges the student e-signed before starting (text as signed + signature drawing).
+    $pledges = [];
+    foreach (json_decode((string)($a['signatures'] ?? ''), true) ?: [] as $p) {
+        if (is_array($p) && isset($p['text'], $p['signature'])) {
+            $pledges[] = ['text' => (string)$p['text'], 'signature' => (string)$p['signature'], 'signed_at' => $p['signed_at'] ?? null];
+        }
+    }
+    out(['attempt' => $row, 'answers' => $items, 'pledges' => $pledges]);
 }
 
 function h_attempts_delete(PDO $db): void

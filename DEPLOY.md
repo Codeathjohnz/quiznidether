@@ -138,4 +138,6 @@ the `quiz-db` **Terminal** / server SSH and import it with
 | `HEARTBEAT_TIMEOUT` | `45` | Seconds of silence before a student shows as "📴 No signal" in Results |
 | `FOCUS_GRACE_SECONDS` | `5` | A pop-up / ad / notification that takes the focus for up to this many seconds is only a warning |
 | `FOCUS_GRACE_TIMES` | `3` | How many such warnings a student gets before losing focus terminates the quiz (0 = strict, no warnings) |
+| `FULLSCREEN_EXIT_TIMES` | `2` | How many times a student may leave full screen (and go back) — one more time terminates the quiz (0 = strict) |
+| `FULLSCREEN_RETURN_SECONDS` | `15` | After leaving full screen, how many seconds the student has to press "Back to full screen" |
 | `OFFLINE_GRACE_SECONDS` | `900` | After the time ends, how long to wait for an offline device to send its answers before closing the attempt as "no heartbeat" |

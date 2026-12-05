@@ -57,6 +57,12 @@ define('HEARTBEAT_TIMEOUT', env_value('HEARTBEAT_TIMEOUT', 45));
 define('FOCUS_GRACE_SECONDS', env_value('FOCUS_GRACE_SECONDS', 5));
 define('FOCUS_GRACE_TIMES', env_value('FOCUS_GRACE_TIMES', 3));
 
+// Leaving full screen ("screen out"): a student gets FULLSCREEN_EXIT_TIMES chances and must go back to full
+// screen within FULLSCREEN_RETURN_SECONDS each time. One more time (or not going back) terminates the quiz.
+// Set FULLSCREEN_EXIT_TIMES to 0 to terminate the first time.
+define('FULLSCREEN_EXIT_TIMES', env_value('FULLSCREEN_EXIT_TIMES', 2));
+define('FULLSCREEN_RETURN_SECONDS', env_value('FULLSCREEN_RETURN_SECONDS', 15));
+
 // Lost internet: the quiz keeps running on the student's device and the answers are sent when the
 // connection returns. The server waits this many seconds after the time ends for that device before it
 // closes the attempt as "Connection lost / browser force-closed" (default 15 minutes).

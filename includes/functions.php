@@ -1,4 +1,18 @@
 <?php
+/** The promises a student signs (e-signature) before starting a quiz. Stored with the attempt as signed. */
+function exam_pledges(): array
+{
+    $n = max(0, (int)FULLSCREEN_EXIT_TIMES);
+    $chances = $n === 0
+        ? 'I understand that leaving full screen ends my exam right away.'
+        : "I understand that I have only $n chance" . ($n === 1 ? '' : 's') . ' to leave full screen (and I must go back right away); leaving full screen one more time ends my exam.';
+    return [
+        'I take full responsibility for my own answers and actions during this exam. I will not blame my instructor for my own mistakes.',
+        'I will make sure I have a strong and stable internet connection before and during the exam.',
+        "Once the exam is in full screen, I will not try to exit it. $chances",
+    ];
+}
+
 const TERMINATION_REASONS = [
     'fullscreen_exit' => 'Exited full-screen mode (pressed Esc / F11 or left full screen)',
     'tab_hidden'      => 'Switched to another tab, opened a new tab, or minimized the browser',

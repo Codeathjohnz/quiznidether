@@ -119,6 +119,7 @@ function attempt_row(array $a): array
         'offline_count' => (int)($a['offline_count'] ?? 0),
         'offline_seconds' => (int)($a['offline_seconds'] ?? 0),
         'focus_log' => $a['focus_log'] ?? null,
+        'screen_log' => $a['screen_log'] ?? null,
         'ip' => $a['ip'],
         'user_agent' => $a['user_agent'],
     ];
